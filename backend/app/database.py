@@ -1,23 +1,142 @@
 from contextlib import contextmanager
 from pathlib import Path
+import os
 import queue
 import re
-from typing import Generator
+from typing import Any, Generator
+
 import pymysql
 from pymysql.cursors import DictCursor
+
 from .config import get_settings
 
-_DB_POOL: queue.LifoQueue[pymysql.connections.Connection] = queue.LifoQueue(maxsize=12)
+_DB_POOL: queue.LifoQueue[Any] = queue.LifoQueue(maxsize=12)
 _ALTER_TABLE = re.compile(r"^ALTER TABLE ([`\w]+)\s+", re.IGNORECASE)
 _GUARDED_ADD = re.compile(
     r"^ADD (?:(COLUMN|(?:UNIQUE )?(?:KEY|INDEX)|FOREIGN KEY) IF NOT EXISTS ([`\w]+)"
     r"|CONSTRAINT ([`\w]+) FOREIGN KEY IF NOT EXISTS)(?=\s|\()",
     re.IGNORECASE,
 )
+_INSERT_TABLE = re.compile(r"\bINSERT\s+(?:IGNORE\s+)?INTO\s+[`\"]?(\w+)", re.IGNORECASE)
+_ON_DUPLICATE = re.compile(r"\bON\s+DUPLICATE\s+KEY\s+UPDATE\b", re.IGNORECASE)
+_PG_PRIMARY_KEYS = {
+    "mediciones": "id_medicion",
+    "usuarios": "id_usuario",
+}
+_PG_CONFLICT_TARGETS = {
+    "preferencias_usuario": "id_usuario",
+    "umbrales_alerta": "sensor_id",
+    "usuarios_invernaderos": "id_usuario, invernadero_id",
+}
+
+_POSTGRES_ENGINE = os.getenv("DB_ENGINE", "mysql").strip().lower() in {"postgres", "postgresql"}
+if _POSTGRES_ENGINE:
+    import psycopg2
+    from psycopg2.extras import RealDictCursor
+
+    DBIntegrityError = (pymysql.err.IntegrityError, psycopg2.IntegrityError)
+    DBOperationalError = (pymysql.err.OperationalError, psycopg2.OperationalError)
+    DBConnectionError = (
+        pymysql.err.OperationalError,
+        pymysql.err.InterfaceError,
+        psycopg2.OperationalError,
+        psycopg2.InterfaceError,
+    )
+    DBError = (pymysql.MySQLError, psycopg2.Error)
+else:
+    DBIntegrityError = pymysql.err.IntegrityError
+    DBOperationalError = pymysql.err.OperationalError
+    DBConnectionError = (pymysql.err.OperationalError, pymysql.err.InterfaceError)
+    DBError = pymysql.MySQLError
 
 
-def _open_new_connection(use_database: bool = True) -> pymysql.connections.Connection:
+def is_postgres() -> bool:
+    return get_settings().db_engine in {"postgres", "postgresql"}
+
+
+def _translate_postgres_sql(statement: str) -> str:
+    sql = statement.replace("`", "")
+    sql = re.sub(r"\bUTC_TIMESTAMP\s*\(\s*\)", "(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')", sql, flags=re.IGNORECASE)
+    sql = re.sub(
+        r"\bGET_LOCK\s*\(\s*%s\s*,\s*\d+\s*\)",
+        "pg_try_advisory_lock(hashtext(%s))",
+        sql,
+        flags=re.IGNORECASE,
+    )
+    sql = re.sub(
+        r"\bRELEASE_LOCK\s*\(\s*%s\s*\)",
+        "pg_advisory_unlock(hashtext(%s))",
+        sql,
+        flags=re.IGNORECASE,
+    )
+
+    ignored_insert = re.match(r"^\s*INSERT\s+IGNORE\s+INTO\b", sql, re.IGNORECASE)
+    if ignored_insert:
+        sql = re.sub(r"\bINSERT\s+IGNORE\s+INTO\b", "INSERT INTO", sql, count=1, flags=re.IGNORECASE)
+
+    duplicate = _ON_DUPLICATE.search(sql)
+    insert_match = _INSERT_TABLE.search(sql)
+    table = insert_match.group(1).lower() if insert_match else ""
+    if duplicate:
+        targets = _PG_CONFLICT_TARGETS.get(table)
+        if not targets:
+            raise RuntimeError(f"Falta definir la clave de conflicto PostgreSQL para {table!r}.")
+        updates = sql[duplicate.end():].strip().rstrip(";")
+        updates = re.sub(r"\bVALUES\s*\(\s*([\w]+)\s*\)", r"EXCLUDED.\1", updates, flags=re.IGNORECASE)
+        sql = sql[:duplicate.start()] + f"ON CONFLICT ({targets}) DO UPDATE SET {updates}"
+    elif ignored_insert:
+        sql = sql.rstrip().rstrip(";") + " ON CONFLICT DO NOTHING"
+    return sql
+
+
+class _PostgresCursor:
+    def __init__(self, cursor: Any) -> None:
+        self._cursor = cursor
+        self.lastrowid: int | None = None
+
+    def execute(self, statement: str, args: Any = None) -> Any:
+        sql = _translate_postgres_sql(statement)
+        self.lastrowid = None
+        insert_match = _INSERT_TABLE.search(sql)
+        pk = _PG_PRIMARY_KEYS.get(insert_match.group(1).lower()) if insert_match else None
+        adds_returning = bool(pk and not re.search(r"\bRETURNING\b", sql, re.IGNORECASE))
+        if adds_returning:
+            sql = sql.rstrip().rstrip(";") + f" RETURNING {pk}"
+        result = self._cursor.execute(sql, args)
+        if adds_returning:
+            row = self._cursor.fetchone()
+            self.lastrowid = int(row[pk]) if row and row.get(pk) is not None else None
+        return result
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._cursor, name)
+
+    def __enter__(self) -> "_PostgresCursor":
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, traceback: Any) -> None:
+        self._cursor.close()
+
+
+def _open_new_connection(use_database: bool = True) -> Any:
     settings = get_settings()
+    if is_postgres():
+        if not settings.database_url:
+            raise RuntimeError("DATABASE_URL es obligatorio cuando DB_ENGINE=postgres.")
+        sslrootcert = settings.database_sslrootcert or str(
+            Path(__file__).resolve().parents[1] / "certs" / "supabase-prod-ca-2021.crt"
+        )
+        if not Path(sslrootcert).is_file():
+            raise RuntimeError("No se encontró el certificado raíz TLS de PostgreSQL.")
+        return psycopg2.connect(
+            settings.database_url,
+            sslmode="verify-full",
+            sslrootcert=sslrootcert,
+            options=f"-c search_path={settings.database_schema},public",
+            connect_timeout=15,
+            application_name="simoa-api",
+        )
+
     kwargs = {
         "host": settings.db_host,
         "port": settings.db_port,
@@ -32,7 +151,7 @@ def _open_new_connection(use_database: bool = True) -> pymysql.connections.Conne
     return pymysql.connect(**kwargs)
 
 
-def get_connection(use_database: bool = True) -> pymysql.connections.Connection:
+def get_connection(use_database: bool = True) -> Any:
     if not use_database:
         return _open_new_connection(use_database=False)
 
@@ -42,7 +161,14 @@ def get_connection(use_database: bool = True) -> pymysql.connections.Connection:
         except queue.Empty:
             return _open_new_connection(use_database=True)
         try:
-            conn.ping(reconnect=False)
+            if is_postgres():
+                if conn.closed:
+                    raise RuntimeError("Conexión PostgreSQL cerrada.")
+                with conn.cursor() as cursor:
+                    cursor.execute("SELECT 1")
+                conn.rollback()
+            else:
+                conn.ping(reconnect=False)
             return conn
         except Exception:
             try:
@@ -51,7 +177,7 @@ def get_connection(use_database: bool = True) -> pymysql.connections.Connection:
                 pass
 
 
-def release_connection(conn: pymysql.connections.Connection, broken: bool = False) -> None:
+def release_connection(conn: Any, broken: bool = False) -> None:
     if broken:
         try:
             conn.close()
@@ -68,12 +194,16 @@ def release_connection(conn: pymysql.connections.Connection, broken: bool = Fals
 
 
 @contextmanager
-def db_cursor(use_database: bool = True) -> Generator[DictCursor, None, None]:
+def db_cursor(use_database: bool = True) -> Generator[Any, None, None]:
     conn = get_connection(use_database=use_database)
     broken = False
     try:
-        with conn.cursor() as cursor:
-            yield cursor
+        if is_postgres():
+            with conn.cursor(cursor_factory=RealDictCursor) as raw_cursor:
+                yield _PostgresCursor(raw_cursor)
+        else:
+            with conn.cursor() as cursor:
+                yield cursor
         conn.commit()
     except Exception:
         try:
@@ -118,7 +248,6 @@ def _execute_mysql_alter(cursor: DictCursor, statement: str) -> None:
             if cursor.fetchone():
                 continue
             if kind and kind.upper() == "FOREIGN KEY":
-                # MySQL declara el nombre de la restricción por separado del índice.
                 clause = f"ADD CONSTRAINT {name} FOREIGN KEY{clause[guarded.end():]}"
             else:
                 clause = re.sub(r" IF NOT EXISTS", "", clause, count=1, flags=re.IGNORECASE)
@@ -126,6 +255,18 @@ def _execute_mysql_alter(cursor: DictCursor, statement: str) -> None:
 
 
 def run_migrations() -> None:
+    if is_postgres():
+        migrations_dir = Path(__file__).resolve().parents[1] / "migrations" / "postgres"
+        sql_files = sorted(migrations_dir.glob("*.sql"))
+        if not sql_files:
+            raise RuntimeError("No hay migraciones PostgreSQL preparadas para este proyecto.")
+        with db_cursor() as cursor:
+            for sql_file in sql_files:
+                raw_sql = sql_file.read_text(encoding="utf-8")
+                if raw_sql.strip():
+                    cursor.execute(raw_sql)
+        return
+
     migrations_dir = Path(__file__).resolve().parents[1] / "migrations"
     sql_files = sorted(migrations_dir.glob("*.sql"))
     if not sql_files:

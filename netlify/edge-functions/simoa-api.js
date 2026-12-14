@@ -18,7 +18,7 @@ export default async function proxyApi(request) {
   upstream.search = incoming.search;
 
   const headers = new Headers(request.headers);
-  // Keep Netlify's own access and visitor cookies out of the Railway request.
+  // Keep Netlify's own access and visitor cookies out of the SIMOA API request.
   const cookies = (headers.get('cookie') || '').split(';').map((cookie) => cookie.trim())
     .filter((cookie) => /^(simoa_access_token|simoa_csrf)=/.test(cookie));
   headers.delete('cookie');

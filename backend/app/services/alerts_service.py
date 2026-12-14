@@ -11,9 +11,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 import uuid
 
 from fastapi import HTTPException, status
-import pymysql
-
-from ..database import db_cursor
+from ..database import DBConnectionError, DBIntegrityError, db_cursor
 
 logger = logging.getLogger("simoa.rf13")
 
@@ -488,7 +486,7 @@ class AlertsService:
                         event_dt,
                     ),
                 )
-            except pymysql.err.IntegrityError as exc:
+            except DBIntegrityError as exc:
                 if exc.args and exc.args[0] == 1062:
                     return {**candidate, "persistida": True, "provisional": False}, "duplicate"
                 raise
@@ -532,7 +530,7 @@ class AlertsService:
 
         try:
             limits, ctx = self._get_limits_and_context(sensor_id)
-        except (pymysql.err.OperationalError, pymysql.err.InterfaceError) as exc:
+        except DBConnectionError as exc:
             mysql_available = False
             with self._lock:
                 cached = self._thresholds_cache.get(sensor_id)
@@ -594,7 +592,7 @@ class AlertsService:
                         alert_stream_broadcaster.broadcast_alert(persisted_dto)
                         results.append(persisted_dto)
                     continue
-                except (pymysql.err.OperationalError, pymysql.err.InterfaceError) as exc:
+                except DBConnectionError as exc:
                     with self._lock:
                         self._stats["last_error"] = f"Fallo MySQL guardando alerta: {type(exc).__name__}"
 
@@ -629,7 +627,7 @@ class AlertsService:
                         self._stats["persisted_count"] += 1
                 if action in ("created", "escalated"):
                     alert_stream_broadcaster.broadcast_alert(persisted_dto)
-            except (pymysql.err.OperationalError, pymysql.err.InterfaceError):
+            except DBConnectionError:
                 self._buffer.increment_retry(row_id)
                 raise
             except Exception as exc:
@@ -649,7 +647,7 @@ class AlertsService:
                 if drained > 0:
                     backoff = 1.0
                     continue
-            except (pymysql.err.OperationalError, pymysql.err.InterfaceError):
+            except DBConnectionError:
                 self._stop_event.wait(backoff)
                 backoff = min(15.0, backoff * 2.0)
                 continue

@@ -8,9 +8,8 @@ import math
 from typing import Any, Dict, List, Optional, Tuple
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
-import pymysql
 
-from ..database import db_cursor
+from ..database import DBError, db_cursor
 from ..config import get_settings
 from ..dependencies import get_tenant_context
 from ..services.device_connectivity import inventory_snapshot
@@ -327,7 +326,7 @@ def get_historico_mediciones(
                     tuple(params + [page_size, offset]),
                 )
                 rows = cursor.fetchall()
-    except pymysql.MySQLError as exc:
+    except DBError as exc:
         logger.error("Error MySQL en consulta histórica RF-10: %s", type(exc).__name__)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -570,7 +569,7 @@ def get_tendencias_mediciones(
                     tuple(limit_params),
                 )
                 limit_rows = cursor.fetchall()
-    except pymysql.MySQLError as exc:
+    except DBError as exc:
         logger.error("Error MySQL en consulta de tendencias RF-11: %s", type(exc).__name__)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -800,7 +799,7 @@ async def _connectivity_events(request: Request, ctx: Optional[TenantContext] = 
                 previous = signature
                 unavailable = False
                 scans_without_event = 0
-        except pymysql.MySQLError:
+        except DBError:
             if not unavailable:
                 yield "event: conectividad_no_disponible\ndata: {}\n\n"
                 unavailable = True

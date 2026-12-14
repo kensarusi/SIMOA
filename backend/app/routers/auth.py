@@ -3,10 +3,9 @@ import hashlib
 import json
 from typing import Any, Dict, List
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-import pymysql
 
 from ..config import get_settings
-from ..database import db_cursor
+from ..database import DBIntegrityError, db_cursor
 from ..dependencies import get_current_user, require_roles, require_enabled_role
 from ..schemas import (
     ActivateAccountRequest,
@@ -346,7 +345,7 @@ def create_user(
                 (new_id,),
             )
             created = cursor.fetchone()
-    except pymysql.err.IntegrityError:
+    except DBIntegrityError:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Ya existe un usuario registrado con ese correo electrónico.",
@@ -461,7 +460,7 @@ def update_user(
                     ),
                 )
             updated = _fetch_user_or_404(cursor, id_usuario, org_id)
-    except pymysql.err.IntegrityError:
+    except DBIntegrityError:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Ya existe un usuario registrado con ese correo electrónico.",

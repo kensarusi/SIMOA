@@ -8,10 +8,9 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field, field_validator
-import pymysql
 
 from ..config import get_settings
-from ..database import db_cursor
+from ..database import DBIntegrityError, db_cursor
 from ..dependencies import get_tenant_context, require_permission
 from ..security import hash_password
 from ..services.device_connectivity import deactivate_device, lock_device, record_contact, serialize_connectivity, utc_now
@@ -531,7 +530,7 @@ def create_dispositivo(
                 (device_id,),
             )
             created = cursor.fetchone()
-    except pymysql.err.IntegrityError:
+    except DBIntegrityError:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=INVALID_OR_DUPLICATE_MAC_MSG,
@@ -646,7 +645,7 @@ def update_dispositivo(
                 (id_dispositivo,),
             )
             updated = cursor.fetchone()
-    except pymysql.err.IntegrityError:
+    except DBIntegrityError:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=INVALID_OR_DUPLICATE_MAC_MSG,

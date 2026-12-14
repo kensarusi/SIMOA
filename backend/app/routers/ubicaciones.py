@@ -4,9 +4,8 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field, field_validator
-import pymysql
 
-from ..database import db_cursor
+from ..database import DBIntegrityError, db_cursor
 from ..dependencies import get_tenant_context, require_permission
 from ..services.tenant_service import TenantContext, check_license_quota
 
@@ -343,7 +342,7 @@ def create_ubicacion(
                 (ubicacion_id,),
             )
             created = cursor.fetchone()
-    except pymysql.err.IntegrityError:
+    except DBIntegrityError:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Ya existe una ubicación con ese nombre o código de área.",
@@ -424,7 +423,7 @@ def update_ubicacion(
                 (ubicacion_id,),
             )
             updated = cursor.fetchone()
-    except pymysql.err.IntegrityError:
+    except DBIntegrityError:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Ya existe otra ubicación con ese nombre o código de área.",

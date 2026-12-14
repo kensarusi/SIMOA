@@ -4,8 +4,6 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
-import pymysql
-
 from ..database import db_cursor
 from ..dependencies import get_tenant_context
 from ..services.device_connectivity import utc_now

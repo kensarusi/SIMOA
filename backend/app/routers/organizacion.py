@@ -7,10 +7,9 @@ from typing import Any, Dict, List, Literal, Optional
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, EmailStr, Field
-import pymysql
 
 from ..config import get_settings
-from ..database import db_cursor
+from ..database import DBIntegrityError, db_cursor
 from ..dependencies import get_tenant_context
 from ..security import hash_password
 from ..services.tenant_service import (
@@ -118,7 +117,7 @@ def create_invernadero(
             )
             cursor.execute("SELECT * FROM invernaderos WHERE invernadero_id = %s LIMIT 1", (inv_id,))
             created = cursor.fetchone()
-    except pymysql.err.IntegrityError:
+    except DBIntegrityError:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Ya existe un invernadero con ese código en tu organización.",
@@ -279,7 +278,7 @@ def create_worker(
                     """,
                     (uid, inv_id, *(defaults[p] for p in ALL_OPERATOR_PERMISSIONS)),
                 )
-    except pymysql.err.IntegrityError:
+    except DBIntegrityError:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Ya existe un usuario con ese correo.")
 
     return {

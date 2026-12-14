@@ -12,9 +12,8 @@ from typing import Any, Dict, List, Literal, Optional
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, EmailStr, Field
-import pymysql
 
-from ..database import db_cursor
+from ..database import DBIntegrityError, db_cursor
 from ..dependencies import require_roles
 from ..security import hash_password
 from ..services.mqtt_ingest import mqtt_service
@@ -170,7 +169,7 @@ def create_organization(
                 usuario_id=int(sa["id_usuario"]),
                 detalle={"plan": payload.plan, "admin_correo": payload.admin_correo.strip().lower()},
             )
-    except pymysql.err.IntegrityError as exc:
+    except DBIntegrityError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Conflicto creando la organización o el correo del propietario ya existe ({exc.args[0]}).",

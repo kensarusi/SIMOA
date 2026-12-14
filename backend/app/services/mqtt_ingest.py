@@ -12,10 +12,8 @@ from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 import uuid
 
 import paho.mqtt.client as mqtt
-import pymysql
-
 from ..config import get_settings
-from ..database import db_cursor
+from ..database import DBConnectionError, DBError, DBOperationalError, db_cursor
 from ..routers.sensores import MODEL_CAPABILITIES, STANDARD_UNITS
 from .device_connectivity import lock_device, record_contact, utc_now
 from .live_telemetry import live_temperature_broadcaster
@@ -538,7 +536,7 @@ class MqttIngestionService:
         # 3. Dispositivo existente y activo (RF-02, RN-07)
         try:
             device = self._cache.get_device(topic_code)
-        except (pymysql.err.OperationalError, pymysql.err.InterfaceError) as exc:
+        except DBConnectionError as exc:
             logger.warning("Validación MQTT aplazada por MySQL (%s).", type(exc).__name__)
             return
         if device is None:
@@ -805,7 +803,7 @@ class MqttIngestionService:
                             record_contact(
                                 cursor, device, captured=event.captured, received=event.received, reason="HEARTBEAT", rssi=event.rssi
                             )
-                    except pymysql.MySQLError as exc:
+                    except DBError as exc:
                         logger.warning("No se pudo registrar el latido MQTT (%s).", type(exc).__name__)
                     continue
                 # RF-07: Persistir en MySQL dentro de transacción atómica ANTES de liberar a suscriptores en vivo
@@ -888,8 +886,9 @@ class MqttIngestionService:
                                     (MAX_DLQ_ROWS,),
                                 )
                         break
-                    except pymysql.err.OperationalError as exc:
-                        if exc.args and exc.args[0] == 1213 and attempt < 2:
+                    except DBOperationalError as exc:
+                        deadlock = getattr(exc, "pgcode", None) == "40P01" or (exc.args and exc.args[0] == 1213)
+                        if deadlock and attempt < 2:
                             time.sleep(0.05)
                             continue
                         raise

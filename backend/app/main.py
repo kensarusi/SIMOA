@@ -1,4 +1,6 @@
 from contextlib import asynccontextmanager
+import hashlib
+import hmac
 import logging
 import os
 from pathlib import Path
@@ -8,6 +10,7 @@ import time
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from fastapi.responses import JSONResponse
 
 from .config import get_settings
 from .database import db_cursor, run_migrations
@@ -132,6 +135,19 @@ def create_app() -> FastAPI:
     )
     def health_check():
         return {"status": "ok", "service": "simoa-auth-backend"}
+
+    @app.get("/", include_in_schema=False)
+    def root_health_check():
+        return {"status": "ok", "service": "simoa-auth-backend"}
+
+    @app.middleware("http")
+    async def require_private_proxy_key(request: Request, call_next):
+        if settings.proxy_key_sha256 and request.url.path.startswith("/api/"):
+            supplied = request.headers.get("x-simoa-proxy-key", "")
+            supplied_hash = hashlib.sha256(supplied.encode("utf-8")).hexdigest()
+            if not hmac.compare_digest(supplied_hash, settings.proxy_key_sha256):
+                return JSONResponse({"detail": "Acceso de proxy no autorizado"}, status_code=403)
+        return await call_next(request)
 
     @app.middleware("http")
     async def prevent_api_cache(request: Request, call_next):

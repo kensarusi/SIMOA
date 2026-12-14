@@ -1,4 +1,5 @@
 import os
+import re
 from functools import lru_cache
 from pathlib import Path
 from dotenv import load_dotenv
@@ -13,6 +14,14 @@ load_dotenv(_BACKEND_DIR / ".env", override=False)
 class Settings:
     def __init__(self) -> None:
         self.platform_enabled = os.getenv("SIMOA_PLATFORM_ENABLED", "false").lower() == "true"
+        self.db_engine: str = os.getenv("DB_ENGINE", "mysql").strip().lower()
+        if self.db_engine not in {"mysql", "postgres", "postgresql"}:
+            raise ValueError("DB_ENGINE debe ser mysql o postgres.")
+        self.database_url: str = os.getenv("DATABASE_URL", os.getenv("SUPABASE_DB_URL", "")).strip()
+        self.database_schema: str = os.getenv("DATABASE_SCHEMA", "public").strip()
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", self.database_schema):
+            raise ValueError("DATABASE_SCHEMA debe ser un nombre de esquema PostgreSQL válido.")
+        self.database_sslrootcert: str = os.getenv("DB_SSLROOTCERT", "").strip()
         self.db_host: str = os.getenv("DB_HOST", "127.0.0.1")
         self.db_port: int = int(os.getenv("DB_PORT", "3306"))
         self.db_user: str = os.getenv("DB_USER", "root")
@@ -31,6 +40,9 @@ class Settings:
         self.cookie_secure: bool = os.getenv("COOKIE_SECURE", "false").lower() == "true"
         self.cookie_samesite: str = os.getenv("COOKIE_SAMESITE", "lax")
         self.frontend_origin: str = os.getenv("FRONTEND_ORIGIN", "http://localhost:3000")
+        self.proxy_key_sha256: str = os.getenv("SIMOA_PROXY_KEY_SHA256", "").strip().lower()
+        if self.proxy_key_sha256 and not re.fullmatch(r"[a-f0-9]{64}", self.proxy_key_sha256):
+            raise ValueError("SIMOA_PROXY_KEY_SHA256 debe contener un SHA-256 hexadecimal de 64 caracteres.")
         self.rate_limit_max_attempts: int = int(os.getenv("LOGIN_MAX_ATTEMPTS", "5"))
         self.rate_limit_window_seconds: int = int(os.getenv("LOGIN_WINDOW_SECONDS", "60"))
 

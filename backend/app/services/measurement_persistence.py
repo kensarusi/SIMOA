@@ -11,9 +11,7 @@ import threading
 import time
 from typing import Any, Deque, Dict, List, Optional, Tuple
 
-import pymysql
-
-from ..database import db_cursor
+from ..database import DBConnectionError, DBIntegrityError, db_cursor
 from .device_connectivity import lock_device, record_contact
 
 logger = logging.getLogger("simoa.rf07")
@@ -435,7 +433,7 @@ class MeasurementPersistenceService:
                 with self._lock:
                     self._insert_times_ms.append(elapsed_ms)
                 return med_id, False, es_fuera_de_umbral
-            except pymysql.err.IntegrityError as exc:
+            except DBIntegrityError as exc:
                 if exc.args and exc.args[0] == 1062:
                     cursor.execute(
                         "SELECT id_medicion, es_fuera_de_umbral FROM mediciones WHERE clave_idempotencia = %s LIMIT 1",
@@ -472,7 +470,7 @@ class MeasurementPersistenceService:
                     self._stats["last_persisted_at"] = datetime.now(timezone.utc).isoformat()
                     self._stats["last_error"] = None
                 return True, med_id, is_dup
-            except (pymysql.err.OperationalError, pymysql.err.InterfaceError) as exc:
+            except DBConnectionError as exc:
                 last_exc = exc
                 with self._lock:
                     self._stats["retry_attempts_count"] += 1
@@ -513,7 +511,7 @@ class MeasurementPersistenceService:
                         self._stats["persisted_count"] += 1
                     self._stats["last_persisted_at"] = datetime.now(timezone.utc).isoformat()
                     self._stats["last_error"] = None
-            except (pymysql.err.OperationalError, pymysql.err.InterfaceError) as exc:
+            except DBConnectionError as exc:
                 self._buffer.increment_retry(row_id)
                 with self._lock:
                     self._stats["last_error"] = f"Recuperación diferida MySQL: {type(exc).__name__}"
@@ -539,7 +537,7 @@ class MeasurementPersistenceService:
                 if drained > 0:
                     backoff = self._base_backoff_s
                     continue
-            except (pymysql.err.OperationalError, pymysql.err.InterfaceError):
+            except DBConnectionError:
                 with self._lock:
                     self._stats["retry_attempts_count"] += 1
                 self._stop_event.wait(backoff)

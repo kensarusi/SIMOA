@@ -2,9 +2,8 @@ from typing import Any, Dict
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
-import pymysql
 
-from ..database import db_cursor
+from ..database import DBIntegrityError, db_cursor
 from ..dependencies import get_tenant_context, require_permission
 from ..services.tenant_service import TenantContext
 
@@ -112,7 +111,7 @@ def create_device(
                     ctx.correo,
                 ),
             )
-    except pymysql.err.IntegrityError:
+    except DBIntegrityError:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Ya existe un dispositivo registrado con esa dirección MAC.",
@@ -216,7 +215,7 @@ def configure_alerts(
             (payload.sensor_id, payload.temp_min, payload.temp_max, ctx.correo),
         )
     return {
-        "message": "Umbrales de alerta guardados en MySQL.",
+        "message": "Umbrales de alerta guardados correctamente.",
         "configurado_por": ctx.correo,
         "config": payload.model_dump(),
     }
