@@ -1,0 +1,4 @@
+# Shared restart policy. Each service selects its image with RAILWAY_DOCKERFILE_PATH.
+[deploy]
+  restartPolicyType = "ON_FAILURE"
+  restartPolicyMaxRetries = 5

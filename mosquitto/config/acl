@@ -1,0 +1,7 @@
+# SIMOA · Control de acceso MQTT (RF-06 / RF-15)
+user backend-ingest
+topic readwrite simoa/#
+
+user nodered-sim
+topic write simoa/dispositivos/+/telemetria
+topic write simoa/dispositivos/+/heartbeat

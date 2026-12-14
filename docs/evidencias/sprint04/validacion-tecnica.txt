@@ -1,0 +1,42 @@
+SIMOA Sprint 4 | 2026-12-09 | base 1770c53
+
+PYTEST | casos=113 fallos=0 errores=0 omitidos=0
+
+PLAYWRIGHT | inicio de sesión / cierre de sesión / consulta posterior a /api/auth/me
+{"role":"super","width":320,"height":740,"viewport":320,"content":320,"headings":["Consola de Proveedora de Software · SIMOA"]}
+Sesión super 320 200/200/401
+{"role":"super","width":390,"height":844,"viewport":390,"content":390,"headings":["Consola de Proveedora de Software · SIMOA"]}
+Sesión super 390 200/200/401
+{"role":"super","width":768,"height":1024,"viewport":768,"content":768,"headings":["Consola de Proveedora de Software · SIMOA"]}
+Sesión super 768 200/200/401
+{"role":"super","width":1440,"height":900,"viewport":1440,"content":1440,"headings":["Consola de Proveedora de Software · SIMOA"]}
+Sesión super 1440 200/200/401
+{"role":"admin","width":320,"height":740,"viewport":320,"content":320,"headings":["Invernadero Principal Demo"]}
+Sesión admin 320 200/200/401
+{"role":"admin","width":390,"height":844,"viewport":390,"content":390,"headings":["Invernadero Principal Demo"]}
+Sesión admin 390 200/200/401
+{"role":"admin","width":768,"height":1024,"viewport":768,"content":768,"headings":["Invernadero Principal Demo"]}
+Sesión admin 768 200/200/401
+{"role":"admin","width":1440,"height":900,"viewport":1440,"content":1440,"headings":["Invernadero Principal Demo"]}
+Sesión admin 1440 200/200/401
+{"role":"operator","width":320,"height":740,"viewport":320,"content":320,"headings":["Invernadero Principal Demo"]}
+Sesión operator 320 200/200/401
+{"role":"operator","width":390,"height":844,"viewport":390,"content":390,"headings":["Invernadero Principal Demo"]}
+Sesión operator 390 200/200/401
+{"role":"operator","width":768,"height":1024,"viewport":768,"content":768,"headings":["Invernadero Principal Demo"]}
+Sesión operator 768 200/200/401
+{"role":"operator","width":1440,"height":900,"viewport":1440,"content":1440,"headings":["Invernadero Principal Demo"]}
+Sesión operator 1440 200/200/401
+
+PIPELINE DOCKER | catálogo sintético, Node-RED, Mosquitto, API y MySQL
+Dispositivos virtuales: 8
+Sensores virtuales: 16
+Mediciones antes del arranque solicitado: ()
+Control del simulador: 200 RUNNING Node-RED sincronizado: True
+Clasificación MySQL: [{'es_simulada': 1, 'es_simulado': 1, 'origen_dato': 'sensor_virtual_nodered', 'total': 16}]
+/api/mediciones/historico 200 JSON
+/api/alertas 200 JSON
+/api/ia/diagnostico 200 JSON
+/api/mediciones/exportar/csv 200 text/csv; charset=utf-8
+/api/reportes/ambientales?formato=pdf 200 application/pdf
+Pausa: 200

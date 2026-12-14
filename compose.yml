@@ -1,0 +1,154 @@
+name: sistema_oit_de_monitoreo_ambiental
+
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-simoa}
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?Define DB_PASSWORD con la contraseña de root de MySQL}
+      MYSQL_ROOT_HOST: "%"
+    ports:
+      - "127.0.0.1:${SIMOA_DB_EXTERNAL_PORT:-3307}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    networks:
+      - simoa-net
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysql --protocol=TCP -h 127.0.0.1 -u root -N -e 'SELECT 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    restart: unless-stopped
+    environment:
+      MQTT_USERNAME: ${MQTT_USERNAME:-backend-ingest}
+      MQTT_PASSWORD: ${MQTT_PASSWORD}
+      NODERED_MQTT_USER: ${NODERED_MQTT_USER:-nodered-sim}
+      NODERED_MQTT_PASS: ${NODERED_MQTT_PASS}
+    entrypoint: ["/bin/sh", "/usr/local/bin/mosquitto-entrypoint.sh"]
+    expose:
+      - "1883"
+    volumes:
+      - ./mosquitto/config/mosquitto.docker.conf:/mosquitto/config/mosquitto.docker.conf:ro
+      - ./mosquitto/config/acl:/mosquitto/config/acl:ro
+      - ./docker/mosquitto-entrypoint.sh:/usr/local/bin/mosquitto-entrypoint.sh:ro
+      - mosquitto-data:/mosquitto/data
+    networks:
+      - simoa-net
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_pub -h 127.0.0.1 -p 1883 -u \"$$MQTT_USERNAME\" -P \"$$MQTT_PASSWORD\" -t simoa/healthcheck -m ok || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  backend:
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+    env_file: ${SIMOA_DOCKER_ENV_FILE:-.env}
+    environment:
+      DB_HOST: db
+      DB_PORT: "3306"
+      MQTT_BROKER_HOST: mosquitto
+      MQTT_BROKER_PORT: "1883"
+      SIMOA_NODERED_URL: http://node-red:1880
+      SIMOA_AUTO_START_SIMULATION: "true"
+      SIMOA_AUTO_INTERVAL_SECONDS: ${SIMOA_AUTO_INTERVAL_SECONDS:-5}
+    depends_on:
+      db:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${SIMOA_API_PORT:-8000}:8000"
+    volumes:
+      - ./backend/app:/workspace/backend/app
+      - ./backend/migrations:/workspace/backend/migrations
+      - backend-data:/workspace/backend/data
+    networks:
+      - simoa-net
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/health', timeout=3).close()"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  node-red:
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: docker/nodered.Dockerfile
+    environment:
+      NODE_RED_HOST: "0.0.0.0"
+      MQTT_BROKER_HOST: mosquitto
+      MQTT_BROKER_PORT: "1883"
+      NODERED_MQTT_USER: ${NODERED_MQTT_USER:-nodered-sim}
+      NODERED_MQTT_PASS: ${NODERED_MQTT_PASS}
+      SIMOA_BACKEND_URL: http://backend:8000
+      SIMOA_SIM_TOKEN: ${SIMOA_SIMULATOR_TOKEN}
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    expose:
+      - "1880"
+    volumes:
+      - nodered-data:/data
+    networks:
+      - simoa-net
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:1880/').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  frontend:
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: docker/frontend.Dockerfile
+    environment:
+      SIMOA_API_PROXY_TARGET: http://backend:8000
+      SIMOA_WATCH_POLLING: "true"
+      VITE_ENABLE_FIELD_SIMULATOR: ${VITE_ENABLE_FIELD_SIMULATOR:-false}
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${SIMOA_WEB_PORT:-3000}:3000"
+    volumes:
+      - ./src:/workspace/src
+      - ./public:/workspace/public
+      - ./index.html:/workspace/index.html
+      - ./vite.config.ts:/workspace/vite.config.ts
+      - ./tsconfig.json:/workspace/tsconfig.json
+    networks:
+      - simoa-net
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+networks:
+  simoa-net:
+    driver: bridge
+
+volumes:
+  mysql-data:
+    external: true
+    name: ${SIMOA_MYSQL_VOLUME:-sistema_oit_de_monitoreo_ambiental_mysql-data}
+  mosquitto-data:
+  nodered-data:
+  backend-data:

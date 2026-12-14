@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>SIMOA · Sistema Inteligente de Monitoreo Ambiental</title>
+    <meta name="description" content="Sistema Inteligente de Monitoreo Ambiental (SIMOA) con telemetría IoT en tiempo real, detección inteligente de anomalías con IA, gestión de nodos ESP32 y alertas MQTT." />
+    <meta name="theme-color" content="#F7F8F3" />
+    <link rel="icon" type="image/png" href="/assets/images/simoa-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Manrope:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <meta property="og:title" content="SIMOA · Sistema Inteligente de Monitoreo Ambiental" />
+    <meta property="og:description" content="Sistema Inteligente de Monitoreo Ambiental con telemetría en tiempo real, detección de anomalías térmicas e higrométricas, gestión de nodos ESP32 y alertas." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <!-- Anti-flicker theme initialization before first paint -->
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('simoa-theme');
+          var dark = saved === 'dark' || (saved !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var root = document.documentElement;
+          root.classList.toggle('dark', dark);
+          root.dataset.theme = dark ? 'dark' : 'light';
+          root.style.colorScheme = dark ? 'dark' : 'light';
+        } catch (e) {}
+      })();
+    </script>
+
+    <!-- Auto-unregister stale service workers on localhost and bust module cache -->
+    <script>
+      var APP_VERSION = 'simoa_environmental_v3';
+      if (sessionStorage.getItem('__simoa_ver__') !== APP_VERSION) {
+        sessionStorage.setItem('__simoa_ver__', APP_VERSION);
+        if ('serviceWorker' in navigator) {
+          navigator.serviceWorker.getRegistrations().then(function (regs) {
+            regs.forEach(function (reg) { reg.unregister(); });
+          }).catch(function () {});
+        }
+        if (window.caches && caches.keys) {
+          caches.keys().then(function (keys) {
+            keys.forEach(function (k) { caches.delete(k); });
+          }).catch(function () {});
+        }
+        window.location.reload();
+      }
+    </script>
+
+    <!-- Preload the landing hero photograph -->
+    <link
+      rel="preload"
+      as="image"
+      href="/assets/images/simoa-greenhouse.webp"
+      type="image/webp"
+      fetchpriority="high"
+    />
+
+    <!-- SIMOA Greenhouse Light/Dark Editorial SSR App Shell -->
+    <style>
+      html.dark body,
+      html.dark .ssr-shell {
+        background-color: #141D19;
+        color: #EDF2E9;
+      }
+      html.dark .ssr-nav {
+        background: #1D2B23;
+        border-bottom-color: #35483C;
+        color: #EDF2E9;
+      }
+      body {
+        margin: 0;
+        background-color: #F7F8F3;
+        color: #26332D;
+        font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        font-feature-settings: "ss01" on;
+      }
+      .ssr-shell {
+        min-height: 100vh;
+        background-color: #ffffff;
+        color: #123729;
+        display: flex;
+        flex-direction: column;
+      }
+      .ssr-announcement {
+        background: #dcfce7;
+        color: #14532d;
+        border-bottom: 1px dashed #86efac;
+        padding: 10px 24px;
+        text-align: center;
+        font-size: 12px;
+        font-weight: 500;
+        text-transform: uppercase;
+      }
+      .ssr-nav {
+        height: 72px;
+        background: #ffffff;
+        border-bottom: 1px dashed #86efac;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 0 24px;
+        font-size: 12px;
+        font-weight: 500;
+        text-transform: uppercase;
+        color: #123729;
+      }
+      .ssr-hero {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 80px 24px;
+      }
+      .ssr-badge {
+        display: inline-block;
+        color: #15803d;
+        font-size: 10px;
+        font-weight: 500;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+      }
+      .ssr-title {
+        font-size: clamp(41px, 5vw, 51px);
+        font-weight: 500;
+        line-height: 0.95;
+        text-transform: uppercase;
+        color: #123729;
+        margin: 12px 0 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Pre-rendered Build/SSR App Shell for instant First Contentful Paint (FCP) -->
+    <div id="root">
+      <div class="ssr-shell" aria-busy="true">
+        <div class="ssr-announcement">
+          SIMOA · Consola de Monitoreo Ambiental IoT con telemetría en tiempo real
+        </div>
+        <div class="ssr-nav">
+          <img src="/assets/images/simoa-logo.webp" alt="SIMOA" style="height: 36px; width: auto;" />
+          <span>SIMOA · Sistema Inteligente de Monitoreo Ambiental</span>
+        </div>
+        <div class="ssr-hero">
+          <span class="ssr-badge">SIMOA · MONITOREO AMBIENTAL IOT</span>
+          <h1 class="ssr-title">Monitoreo ambiental inteligente.</h1>
+          <p style="color:#a6b8d2;font-size:18px;font-weight:400;">Cargando consola de telemetría ambiental...</p>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.tsx?v=environmental_v3"></script>
+
+    <!-- Load third-party telemetry marker strictly AFTER page load -->
+    <script defer>
+      window.addEventListener('load', function () {
+        var runPostLoadTasks = window.requestIdleCallback || function (cb) { setTimeout(cb, 250); };
+        runPostLoadTasks(function () {
+          window.__SIMOA_THIRD_PARTY_LOADED__ = true;
+          if (
+            'serviceWorker' in navigator &&
+            location.protocol.indexOf('http') === 0 &&
+            location.hostname !== 'localhost' &&
+            location.hostname !== '127.0.0.1'
+          ) {
+            navigator.serviceWorker.register('/sw.js').catch(function () {});
+          }
+        });
+      });
+    </script>
+  </body>
+</html>
