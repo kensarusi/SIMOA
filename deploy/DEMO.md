@@ -1,20 +1,20 @@
 # Despliegue de demostración de SIMOA
 
-Repositorio [Sistema_oit_de_monitoreo_ambiental](https://github.com/LuzElianaSanchezTovar666/Sistema_oit_de_monitoreo_ambiental), rama `dev`. El trabajo de Antigravity debe quedar guardado en esa rama antes del despliegue. Revisa `git status --short --branch` y `git log -5 --oneline` desde el repositorio. Conserva los cambios locales que Antigravity todavía esté preparando.
+Repositorio [kensarusi/SIMOA](https://github.com/kensarusi/SIMOA), rama `main`. Antes de desplegar, revisa `git status --short --branch` y confirma que el commit que se va a publicar está en `origin/main`. No incluyas archivos `.env*`, credenciales, datos locales ni respaldos.
 
 ## 1. Netlify
 
-1. Abre [Netlify](https://app.netlify.com/) y reutiliza el proyecto de SIMOA si existe. Para crearlo, elige **Add new project → Import an existing project → GitHub**. Autoriza únicamente el repositorio de SIMOA.
-2. En **Branch to deploy**, elige `dev`. Deja vacío **Base directory**. Usa `npm run build` y `dist`. El archivo `netlify.toml` fija Node.js 22 y configura la ruta de la SPA. [Importar un proyecto](https://docs.netlify.com/manage/projects/add-new-project/)
+1. Abre [Netlify](https://app.netlify.com/) y reutiliza el proyecto de SIMOA si existe. Para crearlo, importa `https://github.com/kensarusi/SIMOA.git` y autoriza únicamente ese repositorio.
+2. En **Branch to deploy**, elige `main`. Deja vacío **Base directory**. Usa `npm run build` y `dist`. El archivo `netlify.toml` fija Node.js 22 y configura la ruta de la SPA. [Importar un proyecto](https://docs.netlify.com/manage/projects/add-new-project/)
 3. En **Project configuration → General → Visitor access → Project visibility**, elige **Private** tanto para producción como para vistas previas. En un equipo Free, el propietario puede abrirlo en otro dispositivo iniciando sesión en Netlify. [Visibilidad de proyectos](https://docs.netlify.com/manage/security/secure-access-to-sites/project-visibility/)
-4. Copia el origen HTTPS principal del proyecto (sin barra final). En **Project configuration → Environment variables → Add a variable**, añade estas variables al entorno de producción. Si tu plan muestra ámbitos, incluye **Functions**.
+4. Copia el origen HTTPS principal del proyecto (sin barra final). En **Project configuration → Environment variables → Add a variable**, añade estas variables al entorno de producción y al ámbito **Functions**.
    - `SIMOA_API_ORIGIN=https://grand-wisdom-production-5c335ee8.up.railway.app`
    - `SIMOA_PROXY_KEY` con una clave aleatoria de 32 bytes o más. Márcala como secreto. Configura en Railway únicamente su resumen hexadecimal SHA-256 en `SIMOA_PROXY_KEY_SHA256`.
-5. En Railway, confirma que `grand-wisdom` tenga `FRONTEND_ORIGIN` igual al origen de Netlify. El proxy mantiene `/api` en el origen de la interfaz, conserva las cookies JWT y CSRF y transmite SSE sin esperar a que termine el flujo. Después de aplicar Railway, en Netlify abre **Deploys → Trigger deploy** si el repositorio ya estaba publicado.
+5. En Railway, confirma que `grand-wisdom` tenga `SIMOA_PROXY_KEY_SHA256` calculado a partir de la misma `SIMOA_PROXY_KEY` y `FRONTEND_ORIGIN` igual al origen de Netlify. El proxy mantiene `/api` en el origen de la interfaz, conserva las cookies JWT y CSRF y transmite SSE como flujo. No publiques si falta cualquiera de estas variables: la interfaz no podrá comunicarse con la API. Tras cambiar variables, vuelve a desplegar en Netlify.
 
 ## 2. Railway
 
-Abre el [proyecto existente brilliant-magic](https://railway.com/project/1bb0f059-e707-4ef4-b250-d9cbfaf3850b) y selecciona `production`. Revisa **Details** en la barra de cambios pendientes. Enlaza los tres servicios de código al mismo repositorio y a la rama `dev`. Deja el directorio raíz en la raíz del repositorio. Los servicios y variables de esta tabla se han preparado como cambios pendientes.
+Abre el [proyecto Railway brilliant-magic](https://railway.com/project/1bb0f059-e707-4ef4-b250-d9cbfaf3850b) y selecciona `production`. Esta tabla documenta la topología prevista; no confirma el estado actual de Railway. Inspecciona los servicios y variables existentes antes de cualquier cambio. Si se enlaza código al repositorio, usa la rama `main` y deja el directorio raíz en la raíz del repositorio. Conserva la base MySQL, su volumen y la configuración existente.
 
 | Servicio | Fuente o Dockerfile | Red y volumen |
 | --- | --- | --- |
