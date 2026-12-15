@@ -97,14 +97,13 @@ async def lifespan(_app: FastAPI):
         connectivity_monitor.start()
         alerts_service.start()
         mqtt_service.start(wait_connect_seconds=0.0)
-        if settings.database_schema == "simoa_demo":
-            _logger.info("Iniciando alimentación virtual automática para la demo SIMOA.")
-            threading.Thread(
-                target=_auto_start_virtual_simulation,
-                args=(auto_stop,),
-                daemon=True,
-                name="simoa-auto-sim",
-            ).start()
+        _logger.info("Iniciando alimentación virtual automática de SIMOA.")
+        threading.Thread(
+            target=_auto_start_virtual_simulation,
+            args=(auto_stop,),
+            daemon=True,
+            name="simoa-auto-sim",
+        ).start()
         yield
     finally:
         auto_stop.set()
