@@ -10,6 +10,7 @@ import threading
 import time
 from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 import uuid
+from types import SimpleNamespace
 
 import paho.mqtt.client as mqtt
 from ..config import get_settings
@@ -298,6 +299,20 @@ class MqttIngestionService:
 
     def register_rf13_handler(self, handler: Callable[[NormalizedTelemetryEvent], None]) -> None:
         self._rf13_handlers.append(handler)
+
+    def ingest_simulated_payload(self, payload: Dict[str, Any]) -> None:
+        """Route an in-process demo reading through the same validation and persistence path as MQTT."""
+        code = payload.get("codigo")
+        if not isinstance(code, str) or not code.strip():
+            return
+        if not payload.get("simulado") or payload.get("origen") != "sensor_virtual_nodered":
+            return
+        message = SimpleNamespace(
+            topic=f"simoa/{MQTT_DEVICE_NS}/{code}/telemetria",
+            payload=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            retain=False,
+        )
+        self._on_message(None, None, message)
 
     def invalidate_cache(self) -> None:
         self._cache.invalidate()

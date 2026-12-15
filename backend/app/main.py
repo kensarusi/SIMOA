@@ -41,24 +41,37 @@ _logger = logging.getLogger("simoa.main")
 
 
 def _auto_start_virtual_simulation(stop_event: threading.Event) -> None:
-    interval = get_settings().auto_simulation_interval_seconds
-    for _ in range(15):
-        if stop_event.is_set():
+    interval = max(10, min(20, get_settings().auto_simulation_interval_seconds))
+    try:
+        res = virtual_simulator_service.control(
+            action="start",
+            scope="ZONE",
+            ubicacion_id="ubi-germ-01",
+            intervalo_segundos=interval,
+            escenario="NORMAL",
+            semilla=2026,
+        )
+        if res.get("status") != "RUNNING":
+            _logger.error("No se pudo iniciar la simulación virtual: %s", res.get("stop_reason"))
             return
+        _logger.info(
+            "Simulación virtual de demo activa (%ss); sincronización Node-RED=%s.",
+            interval,
+            res.get("nodered_synced"),
+        )
+    except Exception:
+        _logger.exception("No se pudo iniciar la simulación virtual de demo.")
+        return
+
+    while not stop_event.is_set():
         try:
-            res = virtual_simulator_service.control(
-                action="start",
-                scope="ALL",
-                intervalo_segundos=interval,
-                escenario="NORMAL",
-                semilla=2026,
-            )
-            if res.get("nodered_synced"):
-                _logger.info("Simulación virtual continua iniciada automáticamente (%ss).", interval)
-                return
-        except Exception as exc:
-            _logger.debug("Esperando disponibilidad de Node-RED para auto-inicio: %s", exc)
-        stop_event.wait(2.0)
+            batch = virtual_simulator_service.generate_tick(batch=True)
+            for reading in batch.get("readings", []):
+                mqtt_service.ingest_simulated_payload(reading)
+        except Exception:
+            _logger.exception("Error generando lecturas virtuales de demo.")
+        if stop_event.wait(interval):
+            return
 
 
 @asynccontextmanager
