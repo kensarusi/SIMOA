@@ -147,11 +147,21 @@ def _configure_db(target: str, confirm_main: bool) -> str:
         os.environ["DB_NAME"] = "simoa_demo"
     elif target == "env":
         if not os.getenv("DB_NAME"):
-            os.environ["DB_NAME"] = "simoa"
+            engine = os.getenv("DB_ENGINE", "mysql").strip().lower()
+            os.environ["DB_NAME"] = (
+                os.getenv("DATABASE_SCHEMA", "public").strip()
+                if engine in {"postgres", "postgresql"}
+                else "simoa"
+            )
     from app.config import get_settings
 
     get_settings.cache_clear()
-    db_name = get_settings().db_name.strip()
+    settings = get_settings()
+    db_name = (
+        settings.database_schema.strip()
+        if settings.db_engine in {"postgres", "postgresql"}
+        else settings.db_name.strip()
+    )
     if db_name.lower() == "simoa" and not confirm_main:
         raise RuntimeError(
             "BLOQUEO DE SEGURIDAD: Para operar sobre la base principal 'simoa' debes pasar explícitamente --confirm-main."
@@ -279,17 +289,64 @@ def cmd_seed(target: str, confirm_main: bool, days: int) -> None:
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
 
     with db_cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT
+              (SELECT COUNT(*) FROM dispositivos WHERE id_dispositivo LIKE 'demo-dev-%') AS devices,
+              (SELECT COUNT(*) FROM sensores WHERE id_sensor LIKE 'demo-sen-%') AS sensors,
+              (SELECT COUNT(*) FROM mediciones WHERE dispositivo_id LIKE 'demo-dev-%' AND es_simulado = 1) AS readings,
+              (SELECT COUNT(*) FROM alertas WHERE id_alerta LIKE 'demo-alt-%') AS alerts,
+              (SELECT COUNT(*) FROM mantenimientos WHERE id_mantenimiento LIKE 'demo-mnt-%') AS maintenance
+            """
+        )
+        existing = cursor.fetchone()
+        if (
+            existing["devices"] >= 8
+            and existing["sensors"] >= 16
+            and existing["readings"] >= 10000
+            and existing["alerts"] >= 24
+            and existing["maintenance"] >= 12
+        ):
+            print("El escenario académico ya está cargado; se conserva sin duplicarlo.")
+            return
+
         # 1. Conservar las 4 zonas existentes (crear solo si faltan en simoa_demo)
+        database_zone_ids: Dict[str, str] = {}
         for ubi_id, cfg in ZONES_CONFIG.items():
             cursor.execute(
-                """
-                INSERT INTO ubicaciones (ubicacion_id, nombre, codigo_area, tipo, descripcion, estado)
-                VALUES (%s, %s, %s, %s, %s, 'ACTIVA')
-                ON DUPLICATE KEY UPDATE
-                    estado = 'ACTIVA'
-                """,
-                (ubi_id, cfg["nombre"], cfg["codigo_area"], cfg["tipo"], cfg["descripcion"]),
+                "SELECT ubicacion_id FROM ubicaciones WHERE ubicacion_id = %s LIMIT 1",
+                (ubi_id,),
             )
+            zone = cursor.fetchone()
+            if zone is None:
+                cursor.execute(
+                    """
+                    SELECT ubicacion_id FROM ubicaciones
+                    WHERE codigo_area = %s OR nombre = %s
+                    ORDER BY ubicacion_id
+                    LIMIT 1
+                    """,
+                    (cfg["codigo_area"], cfg["nombre"]),
+                )
+                zone = cursor.fetchone()
+
+            if zone:
+                database_zone_id = str(zone["ubicacion_id"])
+                cursor.execute(
+                    "UPDATE ubicaciones SET estado = 'ACTIVA' WHERE ubicacion_id = %s",
+                    (database_zone_id,),
+                )
+            else:
+                database_zone_id = ubi_id
+                cursor.execute(
+                    """
+                    INSERT INTO ubicaciones (ubicacion_id, nombre, codigo_area, tipo, descripcion, estado)
+                    VALUES (%s, %s, %s, %s, %s, 'ACTIVA')
+                    ON DUPLICATE KEY UPDATE estado = VALUES(estado)
+                    """,
+                    (database_zone_id, cfg["nombre"], cfg["codigo_area"], cfg["tipo"], cfg["descripcion"]),
+                )
+            database_zone_ids[ubi_id] = database_zone_id
 
         # Conservar cuentas y permisos. Nunca instalar contraseñas públicas.
         role_users = _resolve_role_users(cursor)
@@ -349,7 +406,7 @@ def cmd_seed(target: str, confirm_main: bool, days: int) -> None:
                 """,
                 (
                     dev_id, admin_user[0], codigo, nombre, mac,
-                    ubi_id, ubi_nombre, conn_state, conn_state, fw,
+                    database_zone_ids[ubi_id], ubi_nombre, conn_state, conn_state, fw,
                     obs, f"simoa-{codigo}", f"simoa/dispositivos/{codigo}/telemetria", admin_user[1],
                     reg_date, ping, rssi, ping,
                     ping, reg_date,
@@ -441,7 +498,7 @@ def cmd_seed(target: str, confirm_main: bool, days: int) -> None:
                 """,
                 [
                     (
-                        pt["dispositivo_id"], sen_id, pt["ubicacion_id"],
+                        pt["dispositivo_id"], sen_id, database_zone_ids[pt["ubicacion_id"]],
                         pt["temperatura"], pt["humedad"], pt["presion"],
                         1, 1, "SIMULACION_HISTORICA", pt["out"], pt["out"], pt["idem"], pt["fecha_hora"],
                     )
@@ -464,13 +521,21 @@ def cmd_seed(target: str, confirm_main: bool, days: int) -> None:
                     pt.update(existing_med)
                     pt["temperatura"] = float(pt["temperatura"])
                     pt["humedad"] = float(pt["humedad"])
+                    point_for_db = {
+                        **pt,
+                        "ubicacion_id": database_zone_ids[pt["ubicacion_id"]],
+                    }
                     cursor.execute("SELECT COUNT(*) AS cnt FROM evaluaciones_ia WHERE medicion_id = %s", (med_id,))
                     if cursor.fetchone()["cnt"] == 0:
-                        eval_res = anomaly_service.evaluate_measurement(sen_id, pt)
+                        eval_res = anomaly_service.evaluate_measurement(sen_id, point_for_db)
                         if eval_res.method != "DATOS_INSUFICIENTES":
-                            anomaly_service.record_evaluation(med_id, sen_id, pt, eval_res, cursor)
+                            anomaly_service.record_evaluation(med_id, sen_id, point_for_db, eval_res, cursor)
                     continue
-                eval_res = anomaly_service.evaluate_measurement(sen_id, pt)
+                point_for_db = {
+                    **pt,
+                    "ubicacion_id": database_zone_ids[pt["ubicacion_id"]],
+                }
+                eval_res = anomaly_service.evaluate_measurement(sen_id, point_for_db)
                 score_ia = eval_res.score if eval_res.method != "DATOS_INSUFICIENTES" else None
                 val_anom = (1 if eval_res.is_anomaly else 0) if eval_res.method != "DATOS_INSUFICIENTES" else None
                 cursor.execute(
@@ -482,15 +547,15 @@ def cmd_seed(target: str, confirm_main: bool, days: int) -> None:
                     ) VALUES (%s, %s, %s, %s, %s, %s, 1, 1, 'SIMULACION_HISTORICA', %s, %s, %s, %s, %s, %s)
                     """,
                     (
-                        pt["dispositivo_id"], pt["sensor_id"], pt["ubicacion_id"],
-                        pt["temperatura"], pt["humedad"], pt["presion"],
-                        pt["out"], pt["out"], val_anom, score_ia,
-                        pt["idem"], pt["fecha_hora"],
+                        point_for_db["dispositivo_id"], point_for_db["sensor_id"], point_for_db["ubicacion_id"],
+                        point_for_db["temperatura"], point_for_db["humedad"], point_for_db["presion"],
+                        point_for_db["out"], point_for_db["out"], val_anom, score_ia,
+                        point_for_db["idem"], point_for_db["fecha_hora"],
                     ),
                 )
                 med_id = cursor.lastrowid
                 if eval_res.method != "DATOS_INSUFICIENTES":
-                    anomaly_service.record_evaluation(med_id, sen_id, pt, eval_res, cursor)
+                    anomaly_service.record_evaluation(med_id, sen_id, point_for_db, eval_res, cursor)
 
         # 7. Generar 24 alertas coherentes distribuidas en PENDIENTE, ATENDIDA y RESUELTA
         alerts_spec = demo_alerts(admin_user, tech_user, sup_user)
@@ -518,7 +583,7 @@ def cmd_seed(target: str, confirm_main: bool, days: int) -> None:
                     mensaje = VALUES(mensaje)
                 """,
                 (
-                    aid, dev_id, sen_id, ubi_id, tipo, var, cond,
+                    aid, dev_id, sen_id, database_zone_ids[ubi_id], tipo, var, cond,
                     val, umb, sev, est,
                     resp[0] if resp else None, resp[1] if resp else None,
                     f_ate, f_res, accion, causa,

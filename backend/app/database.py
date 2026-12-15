@@ -24,15 +24,21 @@ _PG_PRIMARY_KEYS = {
     "usuarios": "id_usuario",
 }
 _PG_CONFLICT_TARGETS = {
+    "ubicaciones": "ubicacion_id",
+    "dispositivos": "id_dispositivo",
+    "sensores": "id_sensor",
+    "configuracion_variables_sensor": "id_configuracion",
     "preferencias_usuario": "id_usuario",
     "umbrales_alerta": "sensor_id",
     "usuarios_invernaderos": "id_usuario, invernadero_id",
+    "alertas": "id_alerta",
+    "mantenimientos": "id_mantenimiento",
 }
 
 _POSTGRES_ENGINE = os.getenv("DB_ENGINE", "mysql").strip().lower() in {"postgres", "postgresql"}
 if _POSTGRES_ENGINE:
     import psycopg2
-    from psycopg2.extras import RealDictCursor
+    from psycopg2.extras import RealDictCursor, execute_batch
 
     DBIntegrityError = (pymysql.err.IntegrityError, psycopg2.IntegrityError)
     DBOperationalError = (pymysql.err.OperationalError, psycopg2.OperationalError)
@@ -107,6 +113,15 @@ class _PostgresCursor:
             row = self._cursor.fetchone()
             self.lastrowid = int(row[pk]) if row and row.get(pk) is not None else None
         return result
+
+    def executemany(self, statement: str, args: Any) -> Any:
+        self.lastrowid = None
+        return execute_batch(
+            self._cursor,
+            _translate_postgres_sql(statement),
+            args,
+            page_size=500,
+        )
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._cursor, name)

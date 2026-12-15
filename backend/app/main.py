@@ -70,6 +70,12 @@ async def lifespan(_app: FastAPI):
         _logger.info("Esquema verificado en modo de arranque sin migraciones.")
     else:
         run_migrations()
+
+    if settings.db_engine in {"postgres", "postgresql"} and settings.database_schema == "simoa_demo":
+        from .seed_demo_data import seed_demo_scenario
+
+        seed_demo_scenario(days=30)
+
     auto_stop = threading.Event()
     try:
         connectivity_monitor.start()
