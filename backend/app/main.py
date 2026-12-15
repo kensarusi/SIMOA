@@ -41,12 +41,12 @@ _logger = logging.getLogger("simoa.main")
 
 
 def _auto_start_virtual_simulation(stop_event: threading.Event) -> None:
-    interval = max(10, min(20, get_settings().auto_simulation_interval_seconds))
+    # Emit readings often enough to keep the live cards fresh in every demo zone.
+    interval = 20
     try:
         res = virtual_simulator_service.control(
             action="start",
-            scope="ZONE",
-            ubicacion_id="ubi-germ-01",
+            scope="ALL",
             intervalo_segundos=interval,
             escenario="NORMAL",
             semilla=2026,
