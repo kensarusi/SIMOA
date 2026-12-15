@@ -43,25 +43,27 @@ _logger = logging.getLogger("simoa.main")
 def _auto_start_virtual_simulation(stop_event: threading.Event) -> None:
     # Emit readings often enough to keep the live cards fresh in every demo zone.
     interval = 20
-    try:
-        res = virtual_simulator_service.control(
-            action="start",
-            scope="ALL",
-            intervalo_segundos=interval,
-            escenario="NORMAL",
-            semilla=2026,
-        )
-        if res.get("status") != "RUNNING":
-            _logger.error("No se pudo iniciar la simulación virtual: %s", res.get("stop_reason"))
+    while not stop_event.is_set():
+        try:
+            res = virtual_simulator_service.control(
+                action="start",
+                scope="ALL",
+                intervalo_segundos=interval,
+                escenario="NORMAL",
+                semilla=2026,
+            )
+            if res.get("status") == "RUNNING":
+                _logger.info(
+                    "Simulación virtual de demo activa (%ss); sincronización Node-RED=%s.",
+                    interval,
+                    res.get("nodered_synced"),
+                )
+                break
+            _logger.warning("Simulación demo no inició; se reintentará en 5 segundos.")
+        except Exception as exc:
+            _logger.warning("Esperando disponibilidad de base para iniciar la simulación demo (%s).", type(exc).__name__)
+        if stop_event.wait(5.0):
             return
-        _logger.info(
-            "Simulación virtual de demo activa (%ss); sincronización Node-RED=%s.",
-            interval,
-            res.get("nodered_synced"),
-        )
-    except Exception:
-        _logger.exception("No se pudo iniciar la simulación virtual de demo.")
-        return
 
     while not stop_event.is_set():
         try:
@@ -95,7 +97,8 @@ async def lifespan(_app: FastAPI):
         connectivity_monitor.start()
         alerts_service.start()
         mqtt_service.start(wait_connect_seconds=0.0)
-        if os.getenv("SIMOA_AUTO_START_SIMULATION", "false").lower() == "true":
+        if settings.database_schema == "simoa_demo":
+            _logger.info("Iniciando alimentación virtual automática para la demo SIMOA.")
             threading.Thread(
                 target=_auto_start_virtual_simulation,
                 args=(auto_stop,),
