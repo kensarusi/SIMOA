@@ -23,8 +23,20 @@ def _sensor_operational_for_snapshot(sensor: dict) -> bool:
     return not get_settings().rf15_mqtt_acl_enforced or sensor["dispositivo_estado"] in ("ONLINE", "ADVERTENCIA")
 
 
+def _as_utc_naive(value: Optional[datetime]) -> Optional[datetime]:
+    if value is None:
+        return None
+    if value.tzinfo is not None and value.utcoffset() is not None:
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
+
+
 def _is_current_reading(sensor: dict, reading_at: datetime, now: datetime, max_age: int) -> bool:
-    since = sensor.get("lecturas_desde_utc")
+    reading_at = _as_utc_naive(reading_at)
+    now = _as_utc_naive(now)
+    since = _as_utc_naive(sensor.get("lecturas_desde_utc"))
+    if reading_at is None or now is None:
+        return False
     age = (now - reading_at).total_seconds()
     return 0 <= age <= max_age and (since is None or reading_at >= since)
 
@@ -201,7 +213,7 @@ def get_location_temperature_snapshot(
 
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
     latest = meds[0] if meds else None
-    latest_dt = latest["fecha_hora"] if latest else None
+    latest_dt = _as_utc_naive(latest["fecha_hora"]) if latest else None
 
     is_fresh = False
     if latest_dt is not None and sensor_operativo:
@@ -321,7 +333,7 @@ def get_location_humidity_snapshot(
 
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
     latest = meds[0] if meds else None
-    latest_dt = latest["fecha_hora"] if latest else None
+    latest_dt = _as_utc_naive(latest["fecha_hora"]) if latest else None
 
     is_fresh = False
     if latest_dt is not None and sensor_operativo:
