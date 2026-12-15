@@ -16,13 +16,22 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+def _utc_naive(value: datetime) -> datetime:
+    """Normalize database timestamps to naive UTC for internal comparisons."""
+    if value.tzinfo is None:
+        return value
+    return value.astimezone(timezone.utc).replace(tzinfo=None)
+
+
 def utc_iso(value: datetime | None) -> str | None:
-    return value.replace(tzinfo=timezone.utc).isoformat().replace("+00:00", "Z") if value else None
+    return f"{_utc_naive(value).isoformat()}Z" if value else None
 
 
 def classify_contact(last_contact: datetime | None, now: datetime, normal: int, maximum: int) -> str:
     if last_contact is None:
         return "PENDIENTE"
+    last_contact = _utc_naive(last_contact)
+    now = _utc_naive(now)
     silence = (now - last_contact).total_seconds()
     if silence <= normal:
         return "ONLINE"
@@ -97,9 +106,11 @@ def record_contact(
     if not row or not row["activo_administrativamente"]:
         return False
     normal_seconds = normal_window_seconds(row, settings)
+    captured = _utc_naive(captured)
+    received = _utc_naive(received)
     age = (received - captured).total_seconds()
-    previous_contact = row["ultimo_ping"]
-    previous_origin = row["ultima_evidencia_origen"]
+    previous_contact = _utc_naive(row["ultimo_ping"]) if row["ultimo_ping"] else None
+    previous_origin = _utc_naive(row["ultima_evidencia_origen"]) if row["ultima_evidencia_origen"] else None
     if (
         age < -normal_seconds or age > settings.rf15_evidence_max_age_seconds
         or (previous_contact is not None and received <= previous_contact)
@@ -136,6 +147,8 @@ def record_contact(
 
 def serialize_connectivity(row: dict, now: datetime) -> dict:
     contact = row.get("ultimo_ping")
+    now = _utc_naive(now)
+    contact = _utc_naive(contact) if contact else None
     silence = max(0, int((now - contact).total_seconds())) if contact else None
     rssi = row.get("rssi_dbm")
     # RF-19: Advertencia preventiva si RSSI < -80 dBm. Si es >= -80 dBm, no se muestra advertencia.

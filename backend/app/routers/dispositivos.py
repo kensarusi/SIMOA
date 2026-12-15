@@ -248,10 +248,9 @@ _DEVICE_SELECT = """
       d.estado, d.firmware_version, d.observacion_tecnica, d.activo_administrativamente,
       d.estado_conectividad, d.ultimo_ping, d.fecha_cambio_conectividad, d.rssi_dbm,
       d.mqtt_client_id, d.mqtt_topic, d.mqtt_username, d.fecha_registro, d.fecha_actualizacion,
-      COUNT(m.id_medicion) AS historial_mediciones_count
+      (SELECT COUNT(*) FROM mediciones m WHERE m.dispositivo_id = d.id_dispositivo) AS historial_mediciones_count
     FROM dispositivos d
     LEFT JOIN ubicaciones u ON u.ubicacion_id = d.ubicacion_id
-    LEFT JOIN mediciones m ON m.dispositivo_id = d.id_dispositivo
 """
 
 
@@ -377,7 +376,6 @@ def list_dispositivos(
             f"""
             {_DEVICE_SELECT}
             {where_clause}
-            GROUP BY d.id_dispositivo
             ORDER BY d.fecha_registro DESC, d.id_dispositivo ASC
             """,
             tuple(params),
@@ -402,7 +400,6 @@ def get_dispositivo(
             f"""
             {_DEVICE_SELECT}
             WHERE d.id_dispositivo = %s AND d.organizacion_id = %s
-            GROUP BY d.id_dispositivo
             LIMIT 1
             """,
             (id_dispositivo, ctx.organizacion_id),
@@ -526,7 +523,7 @@ def create_dispositivo(
             )
 
             cursor.execute(
-                f"{_DEVICE_SELECT} WHERE d.id_dispositivo = %s GROUP BY d.id_dispositivo LIMIT 1",
+                f"{_DEVICE_SELECT} WHERE d.id_dispositivo = %s LIMIT 1",
                 (device_id,),
             )
             created = cursor.fetchone()
@@ -641,7 +638,7 @@ def update_dispositivo(
                 )
 
             cursor.execute(
-                f"{_DEVICE_SELECT} WHERE d.id_dispositivo = %s GROUP BY d.id_dispositivo LIMIT 1",
+                f"{_DEVICE_SELECT} WHERE d.id_dispositivo = %s LIMIT 1",
                 (id_dispositivo,),
             )
             updated = cursor.fetchone()
@@ -713,7 +710,7 @@ def assign_dispositivo_ubicacion(
         )
 
         cursor.execute(
-            f"{_DEVICE_SELECT} WHERE d.id_dispositivo = %s GROUP BY d.id_dispositivo LIMIT 1",
+            f"{_DEVICE_SELECT} WHERE d.id_dispositivo = %s LIMIT 1",
             (id_dispositivo,),
         )
         updated = cursor.fetchone()
@@ -797,7 +794,7 @@ def deactivate_dispositivo(
         deactivate_device(cursor, row)
 
         cursor.execute(
-            f"{_DEVICE_SELECT} WHERE d.id_dispositivo = %s GROUP BY d.id_dispositivo LIMIT 1",
+            f"{_DEVICE_SELECT} WHERE d.id_dispositivo = %s LIMIT 1",
             (id_dispositivo,),
         )
         updated = cursor.fetchone()
@@ -863,7 +860,7 @@ def get_ficha_tecnica(
     ctx.require_admin_or_support()
     with db_cursor() as cursor:
         cursor.execute(
-            f"{_DEVICE_SELECT} WHERE d.id_dispositivo = %s AND d.organizacion_id = %s GROUP BY d.id_dispositivo LIMIT 1",
+            f"{_DEVICE_SELECT} WHERE d.id_dispositivo = %s AND d.organizacion_id = %s LIMIT 1",
             (id_dispositivo, ctx.organizacion_id),
         )
         dev_row = cursor.fetchone()
@@ -1173,7 +1170,7 @@ def patch_dispositivo_tecnico(
         )
 
         cursor.execute(
-            f"{_DEVICE_SELECT} WHERE d.id_dispositivo = %s GROUP BY d.id_dispositivo LIMIT 1",
+            f"{_DEVICE_SELECT} WHERE d.id_dispositivo = %s LIMIT 1",
             (id_dispositivo,),
         )
         updated = cursor.fetchone()
