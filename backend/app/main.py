@@ -63,6 +63,7 @@ def _auto_start_virtual_simulation(stop_event: threading.Event) -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    settings = get_settings()
     if os.getenv("SIMOA_RUN_MIGRATIONS_ON_STARTUP", "true").lower() == "false":
         # The production schema has already been verified. Check it without applying DDL.
         with db_cursor() as cursor:
