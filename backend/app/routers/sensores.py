@@ -350,11 +350,10 @@ _SENSOR_SELECT = """
       d.nombre AS dispositivo_nombre, d.codigo AS dispositivo_codigo, d.estado AS dispositivo_estado,
       d.ubicacion_id, d.ubicacion, d.organizacion_id, d.es_virtual,
       u.nombre AS ubicacion_nombre, u.invernadero_id,
-      COUNT(m.id_medicion) AS historial_mediciones_count
+      (SELECT COUNT(*) FROM mediciones m WHERE m.sensor_id = s.id_sensor) AS historial_mediciones_count
     FROM sensores s
     INNER JOIN dispositivos d ON d.id_dispositivo = s.dispositivo_id
     LEFT JOIN ubicaciones u ON u.ubicacion_id = d.ubicacion_id
-    LEFT JOIN mediciones m ON m.sensor_id = s.id_sensor
 """
 
 
@@ -400,7 +399,6 @@ def list_sensores(
             f"""
             {_SENSOR_SELECT}
             {where_clause}
-            GROUP BY s.id_sensor
             ORDER BY s.fecha_creacion DESC, s.identificador ASC
             """,
             tuple(params),
@@ -421,7 +419,7 @@ def get_sensor(
 ) -> Dict[str, Any]:
     with db_cursor() as cursor:
         cursor.execute(
-            f"{_SENSOR_SELECT} WHERE s.id_sensor = %s AND d.organizacion_id = %s GROUP BY s.id_sensor LIMIT 1",
+            f"{_SENSOR_SELECT} WHERE s.id_sensor = %s AND d.organizacion_id = %s LIMIT 1",
             (id_sensor, ctx.organizacion_id),
         )
         row = cursor.fetchone()
@@ -457,7 +455,7 @@ def list_sensores_by_dispositivo(
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Sin acceso al invernadero de este dispositivo.")
 
         cursor.execute(
-            f"{_SENSOR_SELECT} WHERE s.dispositivo_id = %s AND d.organizacion_id = %s GROUP BY s.id_sensor ORDER BY s.identificador ASC",
+            f"{_SENSOR_SELECT} WHERE s.dispositivo_id = %s AND d.organizacion_id = %s ORDER BY s.identificador ASC",
             (id_dispositivo, ctx.organizacion_id),
         )
         rows = cursor.fetchall()
@@ -569,7 +567,7 @@ def create_sensor(
             )
 
             cursor.execute(
-                f"{_SENSOR_SELECT} WHERE s.id_sensor = %s GROUP BY s.id_sensor LIMIT 1",
+                f"{_SENSOR_SELECT} WHERE s.id_sensor = %s LIMIT 1",
                 (sensor_id,),
             )
             created = cursor.fetchone()
@@ -659,7 +657,7 @@ def update_sensor(
             )
 
             cursor.execute(
-                f"{_SENSOR_SELECT} WHERE s.id_sensor = %s GROUP BY s.id_sensor LIMIT 1",
+                f"{_SENSOR_SELECT} WHERE s.id_sensor = %s LIMIT 1",
                 (id_sensor,),
             )
             updated = cursor.fetchone()
@@ -700,7 +698,7 @@ def update_sensor_estado(
             (payload.estado, id_sensor),
         )
         cursor.execute(
-            f"{_SENSOR_SELECT} WHERE s.id_sensor = %s GROUP BY s.id_sensor LIMIT 1",
+            f"{_SENSOR_SELECT} WHERE s.id_sensor = %s LIMIT 1",
             (id_sensor,),
         )
         updated = cursor.fetchone()
@@ -903,7 +901,7 @@ def get_sensor_variables_config(
 ) -> Dict[str, Any]:
     with db_cursor() as cursor:
         cursor.execute(
-            f"{_SENSOR_SELECT} WHERE s.id_sensor = %s AND d.organizacion_id = %s GROUP BY s.id_sensor LIMIT 1",
+            f"{_SENSOR_SELECT} WHERE s.id_sensor = %s AND d.organizacion_id = %s LIMIT 1",
             (id_sensor, ctx.organizacion_id),
         )
         sensor = cursor.fetchone()
@@ -940,7 +938,7 @@ def update_sensor_variables_config(
 
     with db_cursor() as cursor:
         cursor.execute(
-            f"{_SENSOR_SELECT} WHERE s.id_sensor = %s AND d.organizacion_id = %s GROUP BY s.id_sensor LIMIT 1",
+            f"{_SENSOR_SELECT} WHERE s.id_sensor = %s AND d.organizacion_id = %s LIMIT 1",
             (id_sensor, ctx.organizacion_id),
         )
         sensor = cursor.fetchone()
@@ -1034,7 +1032,7 @@ def update_sensor_variables_config(
         )
 
         cursor.execute(
-            f"{_SENSOR_SELECT} WHERE s.id_sensor = %s GROUP BY s.id_sensor LIMIT 1",
+            f"{_SENSOR_SELECT} WHERE s.id_sensor = %s LIMIT 1",
             (id_sensor,),
         )
         updated_sensor = cursor.fetchone()
